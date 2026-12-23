@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MOO-for-LLMs Dynamic Knowledge Graph & Curated Explorer</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --accent-soft: #dbeafe;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --edge-default: rgba(100, 116, 139, 0.25);
+      --edge-dim: rgba(148, 163, 184, 0.08);
+    }
+    html.dark {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #273449;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #60a5fa;
+      --accent-soft: rgba(37, 99, 235, 0.2);
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      --edge-default: rgba(148, 163, 184, 0.24);
+      --edge-dim: rgba(100, 116, 139, 0.07);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg); color: var(--text);
+      height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+      font-size: 13px;
+    }
+    button, input, select { font: inherit; color: inherit; }
+    .topbar {
+      height: 54px; flex-shrink: 0;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px; gap: 12px; z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-badge {
+      background: linear-gradient(135deg, #0f766e, #2563eb);
+      color: #fff; font-weight: 700; font-size: 11px;
+      padding: 4px 8px; border-radius: 6px; letter-spacing: .04em; white-space: nowrap;
+    }
+    .brand-title { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; }
+    .tabs { display: flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+    .tab-btn {
+      border: 0; background: transparent; padding: 5px 12px; border-radius: 6px;
+      cursor: pointer; font-weight: 600; font-size: 12px; color: var(--muted); transition: .15s;
+    }
+    .tab-btn.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      padding: 5px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 5px; transition: .15s; text-decoration: none;
+    }
+    .btn:hover { background: var(--surface-2); }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-primary:hover { filter: brightness(1.08); background: var(--accent); }
+
+    /* Main workspaces */
+    .workspace { flex: 1; min-height: 0; display: none; position: relative; }
+    .workspace.active { display: flex; }
+
+    /* Graph view layout */
+    .sidebar {
+      width: 280px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+      overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .panel-title {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+      color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .search-box {
+      width: 100%; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--bg); outline: none; font-size: 12px;
+    }
+    .search-box:focus { border-color: var(--accent); }
+    .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .preset-btn {
+      border: 1px solid var(--border); background: var(--surface-2); border-radius: 6px;
+      padding: 5px 7px; font-size: 11px; font-weight: 600; cursor: pointer; text-align: left;
+      transition: .15s;
+    }
+    .preset-btn:hover, .preset-btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+    .filter-list { display: flex; flex-direction: column; gap: 4px; }
+    .chk-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 3px 5px; border-radius: 5px; cursor: pointer; font-size: 12px;
+    }
+    .chk-row:hover { background: var(--surface-2); }
+    .chk-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+    .count-pill {
+      font-size: 10px; padding: 1px 6px; border-radius: 99px;
+      background: var(--surface-2); color: var(--muted); font-variant-numeric: tabular-nums;
+    }
+    .select-input {
+      width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--bg); font-size: 12px;
+    }
+
+    /* Canvas stage */
+    .stage { flex: 1; position: relative; min-width: 0; overflow: hidden; background: var(--bg); }
+    canvas#kgCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    canvas#kgCanvas:active { cursor: grabbing; }
+    .stage-toolbar {
+      position: absolute; top: 12px; left: 12px; right: 12px; pointer-events: none;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+    }
+    .toolbar-group {
+      pointer-events: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 5px 8px; box-shadow: var(--shadow);
+    }
+    .hud-bottom {
+      position: absolute; bottom: 12px; left: 12px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 11px; color: var(--muted); box-shadow: var(--shadow);
+      display: flex; gap: 12px; align-items: center; pointer-events: none;
+    }
+    .tooltip {
+      position: absolute; pointer-events: none; z-index: 30; display: none;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 10px; max-width: 280px; box-shadow: var(--shadow); font-size: 11px;
+    }
+
+    /* Inspector panel */
+    .inspector {
+      width: 340px; flex-shrink: 0; background: var(--surface); border-left: 1px solid var(--border);
+      overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 500;
+      border: 1px solid var(--border); background: var(--surface-2); cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent); color: var(--accent); }
+    .abs-box {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px;
+      padding: 9px 10px; font-size: 12px; line-height: 1.5; max-height: 185px; overflow-y: auto;
+    }
+    .neighbor-item {
+      padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; cursor: pointer;
+      display: flex; flex-direction: column; gap: 2px; transition: .12s;
+    }
+    .neighbor-item:hover { border-color: var(--accent); background: var(--surface-2); }
+
+    /* Catalog view */
+    .catalog-wrap { flex: 1; flex-direction: column; overflow: hidden; }
+    .catalog-bar {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    }
+    .catalog-list {
+      flex: 1; overflow-y: auto; padding: 16px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; align-content: start;
+    }
+    .paper-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 13px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .paper-card:hover { border-color: var(--accent); }
+
+    /* Analytics view */
+    .analytics-wrap { flex: 1; overflow-y: auto; padding: 18px; flex-direction: column; gap: 16px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+    }
+    .kpi-val { font-size: 24px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 14px; }
+    .chart-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+    }
+    .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+    .bar-track { flex: 1; height: 10px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 99px; }
+
+    @media (max-width: 1024px) {
+      .sidebar { width: 220px; }
+      .inspector { width: 280px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">ACM CSUR 2026</span>
+      <div>
+        <div class="brand-title">MOO-for-LLMs Knowledge Graph</div>
+        <div class="brand-sub" id="topStats">Loading corpus…</div>
+      </div>
+    </div>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="graph">Dynamic Knowledge Graph</button>
+      <button class="tab-btn" data-tab="catalog">Curated Papers (207)</button>
+      <button class="tab-btn" data-tab="analytics">Corpus Analytics</button>
+    </div>
+    <div class="top-actions">
+      <a class="btn" href="../README.md" target="_blank">Awesome README</a>
+      <button class="btn" id="themeBtn" title="Toggle Dark/Light Theme">Theme</button>
+    </div>
+  </header>
+
+  <!-- TAB 1: DYNAMIC GRAPH -->
+  <section class="workspace active" id="tab-graph">
+    <aside class="sidebar">
+      <div>
+        <div class="panel-title">Search Graph</div>
+        <input class="search-box" id="graphSearch" type="text" placeholder="Title, author, key, mechanism…" />
+      </div>
+
+      <div>
+        <div class="panel-title">Quick View Presets</div>
+        <div class="preset-grid" id="presetGrid">
+          <button class="preset-btn active" data-preset="radial">Full Architecture</button>
+          <button class="preset-btn" data-preset="hubs">Concept Hubs</button>
+          <button class="preset-btn" data-preset="conflicts">Objective Conflicts</button>
+          <button class="preset-btn" data-preset="similarity">Semantic Paper Net</button>
+          <button class="preset-btn" data-preset="sec_param">Sec 3: Parameter</button>
+          <button class="preset-btn" data-preset="sec_runtime">Sec 4: Runtime</button>
+          <button class="preset-btn" data-preset="sec_sys">Sec 5: Systems</button>
+          <button class="preset-btn" data-preset="sec_dual">Dual-Role Bridge</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-title">Node Types <span id="visNodeCount" class="count-pill">0</span></div>
+        <div class="filter-list" id="nodeTypeFilters"></div>
+      </div>
+
+      <div>
+        <div class="panel-title">Edge Relations <span id="visEdgeCount" class="count-pill">0</span></div>
+        <div class="filter-list" id="edgeRelFilters"></div>
+      </div>
+
+      <div>
+        <div class="panel-title">Filter Papers</div>
+        <div style="display:flex; flex-direction:column; gap:7px;">
+          <select class="select-input" id="spaceFilter"><option value="ALL">All Decision Spaces (S1–S6)</option></select>
+          <select class="select-input" id="roleFilter"><option value="ALL">All Dual Roles</option></select>
+          <label style="font-size:11px; color:var(--muted); display:flex; justify-content:space-between;">
+            <span>Min Year: <strong id="yearVal">2002</strong></span>
+            <span>2002–2026</span>
+          </label>
+          <input type="range" id="yearMin" min="2002" max="2026" value="2002" style="width:100%;" />
+        </div>
+      </div>
+    </aside>
+
+    <main class="stage" id="stageWrap">
+      <canvas id="kgCanvas"></canvas>
+      <div class="stage-toolbar">
+        <div class="toolbar-group">
+          <label style="font-size:11px; font-weight:600; color:var(--muted);">Layout:</label>
+          <select class="select-input" id="layoutSelect" style="width:auto; padding:4px 8px;">
+            <option value="radial">Five-Space Radial Architecture</option>
+            <option value="force">Force-Directed Physics</option>
+            <option value="conflicts">Objective Conflict & Pathology Map</option>
+            <option value="similarity">Semantic Similarity Clusters</option>
+          </select>
+          <button class="btn" id="physicsBtn">Pause Physics</button>
+          <button class="btn" id="fitBtn">Fit View</button>
+          <button class="btn" id="egoBtn">1-Hop Ego</button>
+          <button class="btn" id="resetBtn">Reset</button>
+          <button class="btn" id="pngBtn">Export PNG</button>
+        </div>
+        <div class="toolbar-group" style="font-size:11px; color:var(--muted);">
+          <span>Scroll: Zoom · Drag node: Pin · Double-click: Focus 1-hop</span>
+        </div>
+      </div>
+      <div class="hud-bottom" id="hudStats">Ready</div>
+      <div class="tooltip" id="tooltip"></div>
+    </main>
+
+    <aside class="inspector" id="inspector">
+      <div style="color:var(--muted); line-height:1.6;">
+        <h3 style="margin:0 0 6px; color:var(--text); font-size:14px;">Interactive Inspector</h3>
+        Click any <strong>Paper</strong> or <strong>Concept Hub</strong> node in the graph to inspect abstracts, BibTeX citations, objective conflicts, and semantic neighbors.
+      </div>
+    </aside>
+  </section>
+
+  <!-- TAB 2: CURATED CATALOG -->
+  <section class="workspace catalog-wrap" id="tab-catalog">
+    <div class="catalog-bar">
+      <input class="search-box" id="catSearch" style="max-width:300px;" placeholder="Search 207 papers by title, author, venue, key…" />
+      <select class="select-input" id="catSecFilter" style="width:auto; max-width:260px;"><option value="ALL">All Survey Sections</option></select>
+      <select class="select-input" id="catSpaceFilter" style="width:auto;"><option value="ALL">All Spaces</option></select>
+      <select class="select-input" id="catMechFilter" style="width:auto;"><option value="ALL">All Mechanisms</option></select>
+      <select class="select-input" id="catSort" style="width:auto;">
+        <option value="year_desc">Sort: Year (Newest)</option>
+        <option value="year_asc">Sort: Year (Oldest)</option>
+        <option value="title_asc">Sort: Title (A–Z)</option>
+      </select>
+      <span id="catCount" class="count-pill" style="font-size:12px; padding:4px 10px;">207 papers</span>
+    </div>
+    <div class="catalog-list" id="catalogList"></div>
+  </section>
+
+  <!-- TAB 3: ANALYTICS -->
+  <section class="workspace analytics-wrap" id="tab-analytics">
+    <div class="kpi-grid" id="kpiGrid"></div>
+    <div class="chart-grid" id="chartGrid"></div>
+  </section>
+
+  <script src="./kg_data.js"></script>
+  <script>
+  (function() {
+    const KG = window.MOO_LLM_KG;
+    if (!KG) {
+      document.getElementById("topStats").textContent = "Error: kg_data.js failed to load.";
+      return;
+    }
+
+    const TYPE_COLORS = {
+      Paper: "#3b82f6",
+      DecisionSpace: "#0d9488",
+      MOOMechanism: "#8b5cf6",
+      Objective: "#f59e0b",
+      Pathology: "#ef4444",
+      SurveySection: "#10b981",
+      DualRole: "#ec4899"
+    };
+    const REL_COLORS = {
+      OPERATES_IN_SPACE: "#0d9488",
+      USES_MECHANISM: "#8b5cf6",
+      OPTIMIZES_OBJECTIVE: "#f59e0b",
+      ADDRESSES_PATHOLOGY: "#ef4444",
+      BELONGS_TO_SECTION: "#10b981",
+      HAS_ROLE: "#ec4899",
+      CONFLICTS_WITH: "#dc2626",
+      SEMANTICALLY_SIMILAR_TO: "#38bdf8"
+    };
+    const SHORT = (s) => (s || "").replace(/^S\d+_/, "").replace(/_/g, " ");
+
+    // State
+    const nodes = KG.nodes.map(n => ({ ...n, x: 0, y: 0, vx: 0, vy: 0, pinned: false, deg: 0 }));
+    const nodeById = new Map(nodes.map(n => [n.id, n]));
+    const edges = KG.edges.filter(e => nodeById.has(e.source) && nodeById.has(e.target));
+    edges.forEach(e => { nodeById.get(e.source).deg++; nodeById.get(e.target).deg++; });
+    const adj = new Map(nodes.map(n => [n.id, []]));
+    edges.forEach(e => { adj.get(e.source).push({ peer: e.target, edge: e }); adj.get(e.target).push({ peer: e.source, edge: e }); });
+
+    const paperNodes = nodes.filter(n => n.type === "Paper");
+    document.getElementById("topStats").textContent = `${paperNodes.length} Papers · ${nodes.length} Nodes · ${edges.length} Relations`;
+
+    let enabledTypes = new Set(Object.keys(TYPE_COLORS));
+    let enabledRels = new Set(["OPERATES_IN_SPACE", "USES_MECHANISM", "CONFLICTS_WITH", "HAS_ROLE", "ADDRESSES_PATHOLOGY"]);
+    let layoutMode = "radial";
+    let physicsRunning = false;
+    let selectedId = null;
+    let hoverId = null;
+    let egoOnly = false;
+    let searchTerm = "";
+    let spaceFilter = "ALL";
+    let roleFilter = "ALL";
+    let minYear = 2002;
+    let cam = { x: 0, y: 0, k: 0.72 };
+
+    // Build filter controls
+    const ntWrap = document.getElementById("nodeTypeFilters");
+    const typeCounts = {};
+    nodes.forEach(n => typeCounts[n.type] = (typeCounts[n.type] || 0) + 1);
+    Object.keys(TYPE_COLORS).forEach(t => {
+      const row = document.createElement("label");
+      row.className = "chk-row";
+      row.innerHTML = `<span class="chk-left"><input type="checkbox" data-ntype="${t}" ${enabledTypes.has(t) ? "checked" : ""}/><span class="dot" style="background:${TYPE_COLORS[t]}"></span><span>${t}</span></span><span class="count-pill">${typeCounts[t] || 0}</span>`;
+      ntWrap.appendChild(row);
+    });
+    ntWrap.addEventListener("change", e => {
+      const t = e.target.dataset.ntype;
+      if (!t) return;
+      if (e.target.checked) enabledTypes.add(t); else enabledTypes.delete(t);
+      recomputeVisible();
+    });
+
+    const erWrap = document.getElementById("edgeRelFilters");
+    const relCounts = {};
+    edges.forEach(e => relCounts[e.relation] = (relCounts[e.relation] || 0) + 1);
+    Object.keys(REL_COLORS).forEach(r => {
+      const row = document.createElement("label");
+      row.className = "chk-row";
+      row.innerHTML = `<span class="chk-left"><input type="checkbox" data-rel="${r}" ${enabledRels.has(r) ? "checked" : ""}/><span class="dot" style="background:${REL_COLORS[r]}"></span><span style="font-size:11px;">${r}</span></span><span class="count-pill">${relCounts[r] || 0}</span>`;
+      erWrap.appendChild(row);
+    });
+    erWrap.addEventListener("change", e => {
+      const r = e.target.dataset.rel;
+      if (!r) return;
+      if (e.target.checked) enabledRels.add(r); else enabledRels.delete(r);
+      recomputeVisible();
+    });
+
+    const spaceSel = document.getElementById("spaceFilter");
+    const catSpaceSel = document.getElementById("catSpaceFilter");
+    nodes.filter(n => n.type === "DecisionSpace").sort((a, b) => a.label.localeCompare(b.label)).forEach(sp => {
+      spaceSel.add(new Option(sp.label.replace(/_/g, " "), sp.label));
+      catSpaceSel.add(new Option(sp.label.replace(/_/g, " "), sp.label));
+    });
+    const roleSel = document.getElementById("roleFilter");
+    nodes.filter(n => n.type === "DualRole").forEach(rl => roleSel.add(new Option(rl.label.replace(/_/g, " "), rl.label)));
+    const catSecSel = document.getElementById("catSecFilter");
+    [...new Set(paperNodes.map(p => p.taxonomy_subsection).filter(Boolean))].sort().forEach(s => catSecSel.add(new Option(s, s)));
+    const catMechSel = document.getElementById("catMechFilter");
+    nodes.filter(n => n.type === "MOOMechanism").forEach(m => catMechSel.add(new Option(SHORT(m.label), m.label)));
+
+    // Visibility computation
+    let visNodes = new Set();
+    let visEdges = [];
+    function recomputeVisible() {
+      const q = searchTerm.trim().toLowerCase();
+      const egoSet = new Set();
+      if (egoOnly && selectedId && nodeById.has(selectedId)) {
+        egoSet.add(selectedId);
+        adj.get(selectedId).forEach(({ peer, edge }) => {
+          if (enabledRels.has(edge.relation) || egoOnly) egoSet.add(peer);
+        });
+      }
+      visNodes = new Set();
+      nodes.forEach(n => {
+        if (!enabledTypes.has(n.type)) return;
+        if (egoOnly && selectedId && !egoSet.has(n.id)) return;
+        if (n.type === "Paper") {
+          if (spaceFilter !== "ALL" && !(n.spaces || []).includes(spaceFilter)) return;
+          if (roleFilter !== "ALL" && n.dual_role !== roleFilter) return;
+          if (parseInt(n.year || "2024", 10) < minYear) return;
+        }
+        if (q) {
+          const hay = `${n.label} ${n.title || ""} ${n.author || ""} ${n.venue || ""} ${n.taxonomy_subsection || ""} ${(n.mechanisms || []).join(" ")}`.toLowerCase();
+          if (!hay.includes(q)) return;
+        }
+        visNodes.add(n.id);
+      });
+      visEdges = edges.filter(e => enabledRels.has(e.relation) && visNodes.has(e.source) && visNodes.has(e.target));
+      document.getElementById("visNodeCount").textContent = visNodes.size;
+      document.getElementById("visEdgeCount").textContent = visEdges.length;
+      document.getElementById("hudStats").textContent = `Showing ${visNodes.size} nodes · ${visEdges.length} edges · Layout: ${layoutMode}`;
+      draw();
+    }
+
+    // Layouts
+    function applyLayout(mode) {
+      layoutMode = mode;
+      document.getElementById("layoutSelect").value = mode;
+      nodes.forEach(n => { n.vx = 0; n.vy = 0; n.pinned = false; });
+
+      if (mode === "radial") {
+        physicsRunning = false;
+        const spaces = nodes.filter(n => n.type === "DecisionSpace").sort((a, b) => a.label.localeCompare(b.label));
+        const spaceAngle = new Map();
+        spaces.forEach((sp, i) => {
+          const ang = (i / Math.max(1, spaces.length)) * Math.PI * 2 - Math.PI / 2;
+          spaceAngle.set(sp.label, ang);
+          sp.x = Math.cos(ang) * 230;
+          sp.y = Math.sin(ang) * 230;
+        });
+        const roles = nodes.filter(n => n.type === "DualRole");
+        roles.forEach((r, i) => {
+          const ang = (i / Math.max(1, roles.length)) * Math.PI * 2;
+          r.x = Math.cos(ang) * 62;
+          r.y = Math.sin(ang) * 62;
+        });
+        const innerHubs = nodes.filter(n => ["MOOMechanism", "Objective", "Pathology", "SurveySection"].includes(n.type));
+        innerHubs.forEach((h, i) => {
+          const ring = h.type === "Objective" ? 135 : h.type === "Pathology" ? 175 : h.type === "MOOMechanism" ? 315 : 275;
+          const sameType = innerHubs.filter(x => x.type === h.type);
+          const idx = sameType.indexOf(h);
+          const ang = (idx / Math.max(1, sameType.length)) * Math.PI * 2 + (h.type.length * 0.37);
+          h.x = Math.cos(ang) * ring;
+          h.y = Math.sin(ang) * ring;
+        });
+        const bySpace = new Map(spaces.map(s => [s.label, []]));
+        paperNodes.forEach(p => {
+          const sp = p.primary_space || "S1_Parameter_Gradient_Space";
+          if (!bySpace.has(sp)) bySpace.set(sp, []);
+          bySpace.get(sp).push(p);
+        });
+        spaces.forEach(sp => {
+          const baseAng = spaceAngle.get(sp.label) || 0;
+          const plist = bySpace.get(sp.label) || [];
+          const sectorWidth = (Math.PI * 2 / spaces.length) * 0.82;
+          plist.forEach((p, idx) => {
+            const ringIdx = idx % 3;
+            const slot = Math.floor(idx / 3);
+            const totalSlots = Math.max(1, Math.ceil(plist.length / 3));
+            const frac = totalSlots === 1 ? 0 : (slot / (totalSlots - 1) - 0.5);
+            const ang = baseAng + frac * sectorWidth;
+            const r = 415 + ringIdx * 54;
+            p.x = Math.cos(ang) * r;
+            p.y = Math.sin(ang) * r;
+          });
+        });
+      } else if (mode === "conflicts") {
+        physicsRunning = true;
+        const objs = nodes.filter(n => n.type === "Objective");
+        objs.forEach((n, i) => {
+          const a = (i / objs.length) * Math.PI * 2;
+          n.x = Math.cos(a) * 190; n.y = Math.sin(a) * 190;
+        });
+        const paths = nodes.filter(n => n.type === "Pathology");
+        paths.forEach((n, i) => {
+          const a = (i / paths.length) * Math.PI * 2 + 0.3;
+          n.x = Math.cos(a) * 320; n.y = Math.sin(a) * 320;
+        });
+        nodes.filter(n => !["Objective", "Pathology"].includes(n.type)).forEach((n, i) => {
+          const a = (i * 2.39996);
+          n.x = Math.cos(a) * 440; n.y = Math.sin(a) * 440;
+        });
+      } else {
+        physicsRunning = true;
+        nodes.forEach((n, i) => {
+          const a = i * 2.39996;
+          const r = n.type === "Paper" ? 320 + (i % 7) * 28 : 130 + (i % 4) * 35;
+          n.x = Math.cos(a) * r;
+          n.y = Math.sin(a) * r;
+        });
+      }
+      document.getElementById("physicsBtn").textContent = physicsRunning ? "Pause Physics" : "Resume Physics";
+      recomputeVisible();
+      fitView();
+    }
+
+    // Presets
+    document.getElementById("presetGrid").addEventListener("click", e => {
+      const btn = e.target.closest(".preset-btn");
+      if (!btn) return;
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const p = btn.dataset.preset;
+      egoOnly = false;
+      spaceFilter = "ALL"; roleFilter = "ALL"; searchTerm = ""; minYear = 2002;
+      spaceSel.value = "ALL"; roleSel.value = "ALL"; document.getElementById("graphSearch").value = "";
+      document.getElementById("yearMin").value = 2002; document.getElementById("yearVal").textContent = "2002";
+
+      if (p === "radial") {
+        enabledTypes = new Set(Object.keys(TYPE_COLORS));
+        enabledRels = new Set(["OPERATES_IN_SPACE", "USES_MECHANISM", "CONFLICTS_WITH", "HAS_ROLE", "ADDRESSES_PATHOLOGY"]);
+        applyLayout("radial");
+      } else if (p === "hubs") {
+        enabledTypes = new Set(["DecisionSpace", "MOOMechanism", "Objective", "Pathology", "SurveySection", "DualRole"]);
+        enabledRels = new Set(["CONFLICTS_WITH"]);
+        applyLayout("force");
+      } else if (p === "conflicts") {
+        enabledTypes = new Set(["Objective", "Pathology", "MOOMechanism"]);
+        enabledRels = new Set(["CONFLICTS_WITH", "ADDRESSES_PATHOLOGY", "USES_MECHANISM"]);
+        applyLayout("conflicts");
+      } else if (p === "similarity") {
+        enabledTypes = new Set(["Paper"]);
+        enabledRels = new Set(["SEMANTICALLY_SIMILAR_TO"]);
+        applyLayout("similarity");
+      } else if (p === "sec_param") {
+        enabledTypes = new Set(["Paper", "DecisionSpace", "MOOMechanism", "Objective", "Pathology"]);
+        enabledRels = new Set(["OPERATES_IN_SPACE", "USES_MECHANISM", "ADDRESSES_PATHOLOGY"]);
+        spaceFilter = "S1_Parameter_Gradient_Space"; spaceSel.value = spaceFilter;
+        applyLayout("force");
+      } else if (p === "sec_runtime") {
+        enabledTypes = new Set(["Paper", "DecisionSpace", "MOOMechanism", "Objective"]);
+        enabledRels = new Set(["OPERATES_IN_SPACE", "USES_MECHANISM", "OPTIMIZES_OBJECTIVE"]);
+        spaceFilter = "S4_Context_Workflow_Space"; spaceSel.value = spaceFilter;
+        applyLayout("force");
+      } else if (p === "sec_sys") {
+        enabledTypes = new Set(["Paper", "DecisionSpace", "MOOMechanism", "Objective", "Pathology"]);
+        enabledRels = new Set(["OPERATES_IN_SPACE", "USES_MECHANISM", "ADDRESSES_PATHOLOGY"]);
+        spaceFilter = "S5_System_Hardware_Space"; spaceSel.value = spaceFilter;
+        applyLayout("force");
+      } else if (p === "sec_dual") {
+        enabledTypes = new Set(["Paper", "DualRole", "DecisionSpace"]);
+        enabledRels = new Set(["HAS_ROLE", "OPERATES_IN_SPACE"]);
+        roleFilter = "Co_Evolution"; roleSel.value = "Co_Evolution";
+        applyLayout("force");
+      }
+      syncFilterCheckboxes();
+      recomputeVisible();
+    });
+
+    function syncFilterCheckboxes() {
+      ntWrap.querySelectorAll("input[data-ntype]").forEach(c => c.checked = enabledTypes.has(c.dataset.ntype));
+      erWrap.querySelectorAll("input[data-rel]").forEach(c => c.checked = enabledRels.has(c.dataset.rel));
+    }
+
+    // Canvas & Physics
+    const canvas = document.getElementById("kgCanvas");
+    const ctx = canvas.getContext("2d");
+    const stageWrap = document.getElementById("stageWrap");
+
+    function resizeCanvas() {
+      const r = stageWrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(r.width * dpr));
+      canvas.height = Math.max(1, Math.floor(r.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+    window.addEventListener("resize", resizeCanvas);
+
+    function nodeRadius(n) {
+      if (n.type === "Paper") return 5.5 + Math.min(4, n.deg * 0.25);
+      if (n.type === "DecisionSpace" || n.type === "DualRole") return 16;
+      return 12;
+    }
+
+    function stepPhysics() {
+      if (!physicsRunning) return;
+      const active = nodes.filter(n => visNodes.has(n.id));
+      const len = active.length;
+      if (len === 0) return;
+
+      // Repulsion (pairwise with soft cutoff for smooth 60fps on 250 nodes)
+      const repulse = layoutMode === "similarity" ? 2600 : 3400;
+      for (let i = 0; i < len; i++) {
+        const a = active[i];
+        if (!a.pinned) {
+          a.vx += -a.x * 0.0022;
+          a.vy += -a.y * 0.0022;
+        }
+        for (let j = i + 1; j < len; j++) {
+          const b = active[j];
+          let dx = b.x - a.x, dy = b.y - a.y;
+          let d2 = dx * dx + dy * dy + 25;
+          if (d2 > 220000) continue;
+          const f = repulse / d2;
+          const dist = Math.sqrt(d2);
+          const fx = (dx / dist) * f, fy = (dy / dist) * f;
+          if (!a.pinned) { a.vx -= fx; a.vy -= fy; }
+          if (!b.pinned) { b.vx += fx; b.vy += fy; }
+        }
+      }
+      // Springs
+      const restLen = layoutMode === "conflicts" ? 135 : 105;
+      for (const e of visEdges) {
+        const a = nodeById.get(e.source), b = nodeById.get(e.target);
+        if (!a || !b) continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const k = e.relation === "CONFLICTS_WITH" ? 0.035 : e.relation === "SEMANTICALLY_SIMILAR_TO" ? 0.025 : 0.012;
+        const f = (dist - restLen) * k;
+        const fx = (dx / dist) * f, fy = (dy / dist) * f;
+        if (!a.pinned) { a.vx += fx; a.vy += fy; }
+        if (!b.pinned) { b.vx -= fx; b.vy -= fy; }
+      }
+      // Integrate
+      for (const n of active) {
+        if (n.pinned) continue;
+        n.vx *= 0.84; n.vy *= 0.84;
+        n.x += Math.max(-18, Math.min(18, n.vx));
+        n.y += Math.max(-18, Math.min(18, n.vy));
+      }
+    }
+
+    function draw() {
+      const w = stageWrap.clientWidth, h = stageWrap.clientHeight;
+      if (!w || !h) return;
+      ctx.clearRect(0, 0, w, h);
+      const isDark = document.documentElement.classList.contains("dark");
+      const textCol = isDark ? "#e2e8f0" : "#0f172a";
+      const mutedCol = isDark ? "#94a3b8" : "#64748b";
+      const focusId = hoverId || selectedId;
+      const focusPeers = new Set();
+      if (focusId && adj.has(focusId)) {
+        focusPeers.add(focusId);
+        adj.get(focusId).forEach(({ peer, edge }) => {
+          if (enabledRels.has(edge.relation)) focusPeers.add(peer);
+        });
+      }
+
+      ctx.save();
+      ctx.translate(w / 2 + cam.x, h / 2 + cam.y);
+      ctx.scale(cam.k, cam.k);
+
+      // Edges
+      for (const e of visEdges) {
+        const a = nodeById.get(e.source), b = nodeById.get(e.target);
+        if (!a || !b) continue;
+        const isHot = focusId && (e.source === focusId || e.target === focusId);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        if (e.relation === "CONFLICTS_WITH") ctx.setLineDash([5, 4]);
+        else ctx.setLineDash([]);
+        if (isHot) {
+          ctx.strokeStyle = REL_COLORS[e.relation] || "#3b82f6";
+          ctx.lineWidth = e.relation === "CONFLICTS_WITH" ? 2.4 : 1.9;
+          ctx.globalAlpha = 0.95;
+        } else {
+          ctx.strokeStyle = e.relation === "CONFLICTS_WITH" ? "#ef4444" : (REL_COLORS[e.relation] || "#64748b");
+          ctx.lineWidth = e.relation === "CONFLICTS_WITH" ? 1.4 : 0.9;
+          ctx.globalAlpha = focusId ? 0.08 : (e.relation === "CONFLICTS_WITH" ? 0.72 : 0.24);
+        }
+        ctx.stroke();
+        if (isHot && e.reason) {
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 0.95;
+          ctx.font = "600 9.5px sans-serif";
+          ctx.fillStyle = "#ef4444";
+          ctx.textAlign = "center";
+          ctx.fillText(e.reason, (a.x + b.x) / 2, (a.y + b.y) / 2 - 4);
+        }
+      }
+      ctx.setLineDash([]);
+
+      // Nodes
+      for (const n of nodes) {
+        if (!visNodes.has(n.id)) continue;
+        const r = nodeRadius(n);
+        const dim = focusId && !focusPeers.has(n.id);
+        ctx.globalAlpha = dim ? 0.16 : 1;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = TYPE_COLORS[n.type] || "#64748b";
+        ctx.fill();
+        if (n.id === selectedId || n.id === hoverId) {
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = isDark ? "#ffffff" : "#0f172a";
+          ctx.stroke();
+        } else if (n.type !== "Paper") {
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = isDark ? "#0b1120" : "#ffffff";
+          ctx.stroke();
+        }
+
+        // Labels
+        const showLabel = n.type !== "Paper" || n.id === selectedId || n.id === hoverId || cam.k > 1.25 || (focusId && focusPeers.has(n.id));
+        if (showLabel) {
+          const lbl = n.type === "Paper" ? n.label : SHORT(n.label);
+          ctx.font = n.type === "Paper" ? "500 9.5px sans-serif" : "700 10.5px sans-serif";
+          ctx.fillStyle = n.type === "Paper" ? mutedCol : textCol;
+          ctx.textAlign = "center";
+          ctx.fillText(lbl, n.x, n.y + r + 11);
+        }
+      }
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+
+    function tick() {
+      if (physicsRunning && document.getElementById("tab-graph").classList.contains("active")) {
+        stepPhysics();
+        draw();
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+
+    // Hit testing & interaction
+    function screenToWorld(cx, cy) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (cx - rect.left - rect.width / 2 - cam.x) / cam.k,
+        y: (cy - rect.top - rect.height / 2 - cam.y) / cam.k
+      };
+    }
+    function findNodeAt(wx, wy) {
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        if (!visNodes.has(n.id)) continue;
+        const r = nodeRadius(n) + 5;
+        const dx = n.x - wx, dy = n.y - wy;
+        if (dx * dx + dy * dy <= r * r) return n;
+      }
+      return null;
+    }
+
+    let draggingNode = null, panning = false, lastX = 0, lastY = 0, dragMoved = false;
+    const tooltip = document.getElementById("tooltip");
+
+    canvas.addEventListener("mousedown", e => {
+      const pt = screenToWorld(e.clientX, e.clientY);
+      const hit = findNodeAt(pt.x, pt.y);
+      lastX = e.clientX; lastY = e.clientY; dragMoved = false;
+      if (hit) { draggingNode = hit; hit.pinned = true; }
+      else { panning = true; }
+    });
+    window.addEventListener("mousemove", e => {
+      if (draggingNode) {
+        dragMoved = true;
+        const pt = screenToWorld(e.clientX, e.clientY);
+        draggingNode.x = pt.x; draggingNode.y = pt.y;
+        draw();
+        return;
+      }
+      if (panning) {
+        dragMoved = true;
+        cam.x += e.clientX - lastX;
+        cam.y += e.clientY - lastY;
+        lastX = e.clientX; lastY = e.clientY;
+        draw();
+        return;
+      }
+      if (e.target !== canvas) {
+        if (hoverId) { hoverId = null; tooltip.style.display = "none"; draw(); }
+        return;
+      }
+      const pt = screenToWorld(e.clientX, e.clientY);
+      const hit = findNodeAt(pt.x, pt.y);
+      const newH = hit ? hit.id : null;
+      if (newH !== hoverId) { hoverId = newH; draw(); }
+      if (hit) {
+        const rect = stageWrap.getBoundingClientRect();
+        tooltip.style.display = "block";
+        tooltip.style.left = Math.min(rect.width - 290, e.clientX - rect.left + 14) + "px";
+        tooltip.style.top = Math.min(rect.height - 90, e.clientY - rect.top + 14) + "px";
+        tooltip.innerHTML = hit.type === "Paper"
+          ? `<strong>[${hit.year}] ${hit.title}</strong><br><span style="color:var(--muted)">${hit.author_short || hit.author} · ${hit.venue || ""}</span>`
+          : `<strong>${SHORT(hit.label)}</strong> (${hit.type})<br><span style="color:var(--muted)">${hit.description || ""}</span>`;
+      } else {
+        tooltip.style.display = "none";
+      }
+    });
+    window.addEventListener("mouseup", () => { draggingNode = null; panning = false; });
+
+    canvas.addEventListener("click", e => {
+      if (dragMoved) return;
+      const pt = screenToWorld(e.clientX, e.clientY);
+      const hit = findNodeAt(pt.x, pt.y);
+      selectedId = hit ? hit.id : null;
+      renderInspector(hit);
+      if (egoOnly && !hit) { egoOnly = false; recomputeVisible(); }
+      else draw();
+    });
+    canvas.addEventListener("dblclick", e => {
+      const pt = screenToWorld(e.clientX, e.clientY);
+      const hit = findNodeAt(pt.x, pt.y);
+      if (hit) {
+        selectedId = hit.id;
+        egoOnly = true;
+        renderInspector(hit);
+        recomputeVisible();
+        centerOnNode(hit);
+      }
+    });
+    canvas.addEventListener("wheel", e => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left - rect.width / 2;
+      const my = e.clientY - rect.top - rect.height / 2;
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      const nextK = Math.max(0.2, Math.min(4.2, cam.k * factor));
+      cam.x = mx - ((mx - cam.x) / cam.k) * nextK;
+      cam.y = my - ((my - cam.y) / cam.k) * nextK;
+      cam.k = nextK;
+      draw();
+    }, { passive: false });
+
+    function centerOnNode(n) {
+      cam.x = -n.x * cam.k;
+      cam.y = -n.y * cam.k;
+      draw();
+    }
+    function fitView() {
+      const pts = nodes.filter(n => visNodes.has(n.id));
+      if (!pts.length) return;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      pts.forEach(p => { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y; });
+      const w = stageWrap.clientWidth || 800, h = stageWrap.clientHeight || 600;
+      const dx = Math.max(100, maxX - minX + 120), dy = Math.max(100, maxY - minY + 120);
+      cam.k = Math.max(0.25, Math.min(1.8, Math.min(w / dx, h / dy) * 0.92));
+      cam.x = -((minX + maxX) / 2) * cam.k;
+      cam.y = -((minY + maxY) / 2) * cam.k;
+      draw();
+    }
+
+    // Inspector
+    function esc(s) {
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    window.selectNodeById = function(id) {
+      const n = nodeById.get(id);
+      if (!n) return;
+      if (!enabledTypes.has(n.type)) { enabledTypes.add(n.type); syncFilterCheckboxes(); }
+      selectedId = id;
+      recomputeVisible();
+      renderInspector(n);
+      centerOnNode(n);
+    };
+    window.copyBibById = function(id, btn) {
+      const n = nodeById.get(id);
+      if (!n || !n.bibtex) return;
+      navigator.clipboard.writeText(n.bibtex).then(() => {
+        if (btn) { const old = btn.textContent; btn.textContent = "Copied!"; setTimeout(() => btn.textContent = old, 1400); }
+      });
+    };
+
+    function renderInspector(n) {
+      const box = document.getElementById("inspector");
+      if (!n) {
+        box.innerHTML = `<div style="color:var(--muted); line-height:1.6;"><h3 style="margin:0 0 6px; color:var(--text); font-size:14px;">Interactive Inspector</h3>Click any node to view details, citations, semantic neighbors, and objective conflicts.</div>`;
+        return;
+      }
+      if (n.type === "Paper") {
+        const chips = [
+          ...(n.spaces || []).map(s => ({ id: "Space:" + s, lbl: SHORT(s), col: TYPE_COLORS.DecisionSpace })),
+          ...(n.mechanisms || []).map(m => ({ id: "Mech:" + m, lbl: SHORT(m), col: TYPE_COLORS.MOOMechanism })),
+          ...(n.objectives || []).map(o => ({ id: "Obj:" + o, lbl: SHORT(o), col: TYPE_COLORS.Objective })),
+          ...(n.pathologies || []).map(p => ({ id: "Path:" + p, lbl: SHORT(p), col: TYPE_COLORS.Pathology }))
+        ];
+        const simNeighbors = adj.get(n.id)
+          .filter(x => x.edge.relation === "SEMANTICALLY_SIMILAR_TO")
+          .sort((a, b) => (b.edge.score || 0) - (a.edge.score || 0));
+
+        box.innerHTML = `
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span class="chip" style="border-color:#3b82f6; color:#3b82f6;">${esc(n.year)} · ${esc(n.venue)}</span>
+            <span class="chip" onclick="selectNodeById('Role:${esc(n.dual_role)}')">${esc(SHORT(n.dual_role))}</span>
+          </div>
+          <h3 style="margin:0; font-size:14px; line-height:1.4;">${esc(n.title)}</h3>
+          <div style="font-size:12px; color:var(--muted);">${esc(n.author)}</div>
+          <div style="font-size:11px; color:var(--accent); font-weight:600;">${esc(n.taxonomy_subsection)}</div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a class="btn btn-primary" href="${esc(n.url)}" target="_blank" rel="noopener">Open Paper ↗</a>
+            <button class="btn" onclick="copyBibById('${esc(n.id)}', this)">Copy BibTeX</button>
+            <button class="btn" onclick="egoOnly=!egoOnly; recomputeVisible();">Toggle Ego</button>
+          </div>
+          <div>
+            <div class="panel-title">Knowledge Graph Links</div>
+            <div style="display:flex; flex-wrap:wrap; gap:5px;">
+              ${chips.map(c => `<span class="chip" onclick="selectNodeById('${esc(c.id)}')"><span class="dot" style="background:${c.col}"></span>${esc(c.lbl)}</span>`).join("")}
+            </div>
+          </div>
+          ${n.abstract ? `<div><div class="panel-title">Abstract</div><div class="abs-box">${esc(n.abstract)}</div></div>` : ""}
+          ${simNeighbors.length ? `<div><div class="panel-title">Semantic Neighbors</div><div style="display:flex; flex-direction:column; gap:5px;">${
+            simNeighbors.map(({ peer, edge }) => {
+              const pn = nodeById.get(peer);
+              return `<div class="neighbor-item" onclick="selectNodeById('${esc(peer)}')"><strong>[${esc(pn.year)}] ${esc(pn.title)}</strong><span style="font-size:11px; color:var(--muted)">Similarity: ${(edge.score || 0).toFixed(3)} · ${esc(pn.label)}</span></div>`;
+            }).join("")
+          }</div></div>` : ""}
+        `;
+      } else {
+        const connected = adj.get(n.id);
+        const connPapers = connected.filter(x => nodeById.get(x.peer).type === "Paper").map(x => nodeById.get(x.peer))
+          .sort((a, b) => parseInt(b.year || 0, 10) - parseInt(a.year || 0, 10));
+        const conflicts = connected.filter(x => x.edge.relation === "CONFLICTS_WITH");
+        box.innerHTML = `
+          <div><span class="chip" style="border-color:${TYPE_COLORS[n.type]}; color:${TYPE_COLORS[n.type]}">${esc(n.type)}</span></div>
+          <h3 style="margin:0; font-size:15px;">${esc(SHORT(n.label))}</h3>
+          <div class="abs-box">${esc(n.description || "")}</div>
+          ${conflicts.length ? `<div><div class="panel-title">Objective Conflicts (${conflicts.length})</div><div style="display:flex; flex-direction:column; gap:5px;">${
+            conflicts.map(({ peer, edge }) => {
+              const pn = nodeById.get(peer);
+              return `<div class="neighbor-item" onclick="selectNodeById('${esc(peer)}')"><strong>↔ ${esc(SHORT(pn.label))}</strong><span style="font-size:11px; color:#ef4444">${esc(edge.reason || "")}</span></div>`;
+            }).join("")
+          }</div></div>` : ""}
+          <div>
+            <div class="panel-title">Connected Papers (${connPapers.length})</div>
+            <div style="display:flex; flex-direction:column; gap:6px; max-height:360px; overflow-y:auto;">
+              ${connPapers.map(pn => `<div class="neighbor-item" onclick="selectNodeById('${esc(pn.id)}')"><strong>[${esc(pn.year)}] ${esc(pn.title)}</strong><span style="font-size:11px; color:var(--muted)">${esc(pn.author_short || "")} · ${esc(pn.venue || "")}</span></div>`).join("")}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // Event bindings for graph controls
+    document.getElementById("graphSearch").addEventListener("input", e => { searchTerm = e.target.value; recomputeVisible(); });
+    spaceSel.addEventListener("change", e => { spaceFilter = e.target.value; recomputeVisible(); });
+    roleSel.addEventListener("change", e => { roleFilter = e.target.value; recomputeVisible(); });
+    document.getElementById("yearMin").addEventListener("input", e => {
+      minYear = parseInt(e.target.value, 10);
+      document.getElementById("yearVal").textContent = minYear;
+      recomputeVisible();
+    });
+    document.getElementById("layoutSelect").addEventListener("change", e => applyLayout(e.target.value));
+    document.getElementById("physicsBtn").addEventListener("click", () => {
+      physicsRunning = !physicsRunning;
+      document.getElementById("physicsBtn").textContent = physicsRunning ? "Pause Physics" : "Resume Physics";
+    });
+    document.getElementById("fitBtn").addEventListener("click", fitView);
+    document.getElementById("egoBtn").addEventListener("click", () => { egoOnly = !egoOnly; recomputeVisible(); });
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      document.querySelector('.preset-btn[data-preset="radial"]').click();
+    });
+    document.getElementById("pngBtn").addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.download = "moo_llm_knowledge_graph.png";
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    });
+
+    // TAB 2: Catalog
+    function renderCatalog() {
+      const q = document.getElementById("catSearch").value.trim().toLowerCase();
+      const sec = catSecSel.value;
+      const sp = catSpaceSel.value;
+      const mc = catMechSel.value;
+      const sort = document.getElementById("catSort").value;
+
+      let list = paperNodes.filter(p => {
+        if (sec !== "ALL" && p.taxonomy_subsection !== sec) return false;
+        if (sp !== "ALL" && !(p.spaces || []).includes(sp)) return false;
+        if (mc !== "ALL" && !(p.mechanisms || []).includes(mc)) return false;
+        if (q) {
+          const hay = `${p.label} ${p.title} ${p.author} ${p.venue} ${p.abstract}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      if (sort === "year_desc") list.sort((a, b) => (parseInt(b.year || 0, 10) - parseInt(a.year || 0, 10)) || a.title.localeCompare(b.title));
+      else if (sort === "year_asc") list.sort((a, b) => (parseInt(a.year || 0, 10) - parseInt(b.year || 0, 10)) || a.title.localeCompare(b.title));
+      else list.sort((a, b) => a.title.localeCompare(b.title));
+
+      document.getElementById("catCount").textContent = `${list.length} / ${paperNodes.length} papers`;
+      const container = document.getElementById("catalogList");
+      container.innerHTML = list.map(p => `
+        <article class="paper-card">
+          <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">
+            <span class="chip" style="border-color:#3b82f6; color:#3b82f6;">${esc(p.year)} · ${esc(p.venue)}</span>
+            <span style="font-size:11px; color:var(--muted); font-family:monospace;">${esc(p.label)}</span>
+          </div>
+          <div style="font-weight:700; font-size:13.5px; line-height:1.35;">${esc(p.title)}</div>
+          <div style="font-size:12px; color:var(--muted);">${esc(p.author_short || p.author)}</div>
+          <div style="display:flex; flex-wrap:wrap; gap:4px;">
+            <span class="chip">${esc(SHORT(p.primary_space))}</span>
+            ${(p.mechanisms || []).slice(0, 2).map(m => `<span class="chip">${esc(SHORT(m))}</span>`).join("")}
+          </div>
+          <div style="display:flex; gap:6px; margin-top:auto; padding-top:4px;">
+            <a class="btn btn-primary" href="${esc(p.url)}" target="_blank" rel="noopener">Paper ↗</a>
+            <button class="btn" onclick="locateInGraph('${esc(p.id)}')">Locate in Graph</button>
+            <button class="btn" onclick="copyBibById('${esc(p.id)}', this)">BibTeX</button>
+          </div>
+        </article>
+      `).join("");
+    }
+    window.locateInGraph = function(id) {
+      document.querySelector('.tab-btn[data-tab="graph"]').click();
+      egoOnly = true;
+      selectNodeById(id);
+    };
+    ["catSearch", "catSecFilter", "catSpaceFilter", "catMechFilter", "catSort"].forEach(id => {
+      document.getElementById(id).addEventListener("input", renderCatalog);
+      document.getElementById(id).addEventListener("change", renderCatalog);
+    });
+
+    // TAB 3: Analytics
+    function renderAnalytics() {
+      const years = {};
+      const spaces = {};
+      const mechs = {};
+      const roles = {};
+      paperNodes.forEach(p => {
+        years[p.year] = (years[p.year] || 0) + 1;
+        spaces[p.primary_space] = (spaces[p.primary_space] || 0) + 1;
+        roles[p.dual_role] = (roles[p.dual_role] || 0) + 1;
+        (p.mechanisms || []).forEach(m => mechs[m] = (mechs[m] || 0) + 1);
+      });
+      const conflicts = edges.filter(e => e.relation === "CONFLICTS_WITH");
+      const recentPct = ((paperNodes.filter(p => parseInt(p.year, 10) >= 2024).length / paperNodes.length) * 100).toFixed(1);
+
+      document.getElementById("kpiGrid").innerHTML = `
+        <div class="kpi-card"><div class="panel-title">Curated Papers</div><div class="kpi-val">${paperNodes.length}</div></div>
+        <div class="kpi-card"><div class="panel-title">KG Nodes / Edges</div><div class="kpi-val">${nodes.length} / ${edges.length}</div></div>
+        <div class="kpi-card"><div class="panel-title">2024–2026 Share</div><div class="kpi-val">${recentPct}%</div></div>
+        <div class="kpi-card"><div class="panel-title">Conflict Pairs</div><div class="kpi-val">${conflicts.length}</div></div>
+      `;
+
+      function barCard(title, obj, color) {
+        const entries = Object.entries(obj).sort((a, b) => b[1] - a[1]);
+        const maxV = Math.max(1, ...entries.map(x => x[1]));
+        return `<div class="chart-card"><div class="panel-title">${title}</div>${
+          entries.map(([k, v]) => `<div class="bar-row"><span style="width:185px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(SHORT(k))}</span><div class="bar-track"><div class="bar-fill" style="width:${(v / maxV * 100).toFixed(1)}%; background:${color};"></div></div><strong style="width:32px; text-align:right;">${v}</strong></div>`).join("")
+        }</div>`;
+      }
+      const yearSorted = Object.fromEntries(Object.entries(years).sort((a, b) => a[0].localeCompare(b[0])));
+      document.getElementById("chartGrid").innerHTML =
+        barCard("Primary Decision Space Distribution (S1–S6)", spaces, TYPE_COLORS.DecisionSpace) +
+        barCard("MOO Mechanism Frequency", mechs, TYPE_COLORS.MOOMechanism) +
+        barCard("Publication Timeline (2002–2026)", yearSorted, TYPE_COLORS.Paper) +
+        `<div class="chart-card"><div class="panel-title">Canonical Objective Conflict Edges</div>${
+          conflicts.map(c => `<div style="padding:6px 0; border-bottom:1px solid var(--border); font-size:12px;"><strong>${esc(SHORT(c.source.replace("Obj:", "")))} ↔ ${esc(SHORT(c.target.replace("Obj:", "")))}</strong><div style="color:var(--muted); font-size:11px;">${esc(c.reason)}</div></div>`).join("")
+        }</div>`;
+    }
+
+    // Tabs & Theme
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".workspace").forEach(w => w.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+        if (btn.dataset.tab === "graph") resizeCanvas();
+      });
+    });
+    document.getElementById("themeBtn").addEventListener("click", () => {
+      document.documentElement.classList.toggle("dark");
+      draw();
+    });
+
+    // Boot
+    applyLayout("radial");
+    resizeCanvas();
+    renderCatalog();
+    renderAnalytics();
+  })();
+  </script>
+</body>
+</html>
